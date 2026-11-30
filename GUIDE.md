@@ -2,11 +2,14 @@
 
 This guide walks you through building a small React Native (RN) clone yourself, from a
 `.tsx` component file down to pixels on screen. You write every layer in between: the
-transpiler, the bundler, React and its reconciler, the renderer, the bridge, JSI, the shadow
-tree, layout, mounting, the native views and the drawing code.
+transpiler, the bundler, the renderer, the bridge, JSI, the shadow tree, layout, mounting,
+the native views and the drawing code.
 
-Four things are given, because none of them are React Native:
+Five things are given, because none of them are React Native:
 
+- **React** (`react` and `react-reconciler` from npm). RN doesn't contain its own React
+  either: it plugs a renderer into the same reconciler React DOM uses. Your work starts at
+  that plug-in point, the host config.
 - **QuickJS** (the JS engine). RN treats Hermes as a black box behind JSI; you do the same.
 - **SDL3**, used only to open a window, receive mouse events and put your pixel buffer on
   screen. Every pixel in that buffer is drawn by your code.
@@ -28,7 +31,7 @@ out for and how to know you're done. It does not tell you how to write it.
 - [ ] Stage 4: The bridge
 - [ ] Stage 5: Shadow tree and layout
 - [ ] Stage 6: Build tools I (lexer, modules, bundler)
-- [ ] Stage 7: React (elements, fibers, hooks)
+- [ ] Stage 7: React as a dependency (the host config contract)
 - [ ] Stage 8: The Paper renderer and the `react-native` package
 - [ ] Stage 9: Build tools II (JSX and TypeScript)
 - [ ] Stage 10: Native modules over the bridge
@@ -83,7 +86,7 @@ bundle.js
   │  native host starts, JS thread loads the bundle into QuickJS
   ▼
 AppRegistry.runApplication(rootTag)
-  │  your React: render phase → commit phase
+  │  React (from npm): render phase → commit phase
   ▼
 host config (the renderer)
   │  old: JSON messages over the bridge     new: direct C++ calls through JSI
@@ -142,13 +145,12 @@ draw into framebuffer → SDL shows it
 react-native-scratch/
   GUIDE.md
   NOTES.md
+  package.json         react and react-reconciler, the only npm dependencies
   app/                 App.tsx (the spec)
   tools/               lexer, transpiler, bundler (JS, run with Node)
   packages/
-    react/             createElement, Fragment, hooks API
-    reconciler/        fibers, work loop, commit, mutation + persistent modes
     react-native/      View, Text, Pressable, StyleSheet, AppRegistry,
-                       Paper and Fabric renderers, bridge JS side
+                       Paper and Fabric host configs, bridge JS side
   native/
     platform/          window (SDL), framebuffer, canvas, bitmap font
     views/             View, TextView, ViewRegistry
@@ -161,8 +163,9 @@ react-native-scratch/
     quickjs/           vendored quickjs-ng
 ```
 
-Write the JS packages in plain modern JS. Only the app is `.tsx`. That keeps the transpiler
-small: it only has to handle the syntax your app uses.
+Write `packages/react-native` in plain modern JS. Only the app is `.tsx`, and React's npm
+files are CommonJS that never go through your transpiler. That keeps the transpiler small:
+it only has to handle the syntax your app uses.
 
 ---
 
@@ -289,8 +292,9 @@ thread stays responsive.
   drain microtasks (QuickJS's pending jobs) before the next task.
 - Globals, written against QuickJS's C API: `console.log`, `console.warn` and
   `console.error`; `setTimeout`, `clearTimeout`, `setInterval` and `clearInterval`, backed
-  by a timer heap on the JS thread; `queueMicrotask`; and `global` as an alias of
-  `globalThis`, since RN-style code expects it.
+  by a timer heap on the JS thread; `setImmediate`; `queueMicrotask`; `performance.now()`;
+  and `global` as an alias of `globalThis`, since RN-style code expects it. React's
+  scheduler looks for several of these at startup (Stage 7).
 - Load a JS file from disk and evaluate it. Print exceptions with their stack traces.
 
 **Questions.**
@@ -433,8 +437,8 @@ reflow. Resizing the window lays everything out again.
 
 ## Stage 6: Build tools I (lexer, modules, bundler)
 
-**Goal.** Turn a folder of ES modules into one bundle file your host can load. That's
-Metro's job.
+**Goal.** Turn your ES modules, plus React's CommonJS files from `node_modules`, into one
+bundle file your host can load. That's Metro's job.
 
 **Build** (JS, run with Node).
 
@@ -446,7 +450,12 @@ Metro's job.
   `export default`, `export const` / `export function` and `export { a, b }`. A token stream
   with lookahead is enough; you don't need a full parser.
 - A resolver: relative paths with extension probing (`.tsx`, `.ts`, `.js`, `index` files),
-  and package names (`react`, `react-native`) mapped to your `packages/` folder.
+  `react-native` mapped to your `packages/` folder, and every other package name looked up
+  in `node_modules` through the `main` field of its `package.json`.
+- CommonJS support. React's npm files use `require` and `module.exports`, which already
+  match the `__d` factory's parameters, so wrap them as they are. Don't run them through
+  your lexer, which only knows your subset; find their `require('...')` calls with a simple
+  text scan.
 - The bundler: walk the dependency graph from the entry file, give each module a numeric
   ID, and wrap each one as `__d(factory, id, dependencyMap)`. Prepend a small runtime that
   defines `__d` and `__r` (require, with a module cache) plus your polyfills. End with
@@ -457,6 +466,7 @@ Metro's job.
 **Questions.**
 
 - QuickJS can load ES modules natively. Why does RN ship a single bundle anyway?
+- Why can CommonJS files pass through untouched while ES modules need rewriting?
 - What does a circular import do in your runtime?
 
 **Traps.**
@@ -466,81 +476,86 @@ Metro's job.
   hard.
 - Use Node's built-in test runner (`node --test`) with input and expected-output pairs.
   Lexers break in small ways.
+- React's files branch on `process.env.NODE_ENV`. Define it in your prelude, or replace it
+  in the source text the way Metro does. The scan will find the `require` calls in both
+  branches. That's fine: a module's factory only runs when something requires it.
 
-**Checkpoint.** A 3–4 file test project using default, named and namespace imports bundles
-into one file that behaves the same in Node and in your host.
+**Checkpoint.** A 3–4 file test project using default, named and namespace imports, plus one
+`import React from 'react'` that calls `React.createElement`, bundles into one file that
+behaves the same in Node and in your host.
 
 **Read after.** Metro's `packages/metro-runtime/src/polyfills/require.js` (in
 `facebook/metro`): the real `__d` and `__r`.
 
 ---
 
-## Stage 7: React (elements, fibers, hooks)
+## Stage 7: React as a dependency (the host config contract)
 
-**Goal.** Your own React: a reconciler that knows nothing about any platform and talks only
-to a host config you define.
+**Goal.** Run the real React against a host config you write, and learn exactly what React
+asks of a platform. RN starts at the same place: it implements host configs for
+`react-reconciler` and owns nothing above that.
 
 Stages 6 and 7 don't depend on the native work. Do them earlier if you want a break from
 C++.
 
-**Build** (plain JS in `packages/react` and `packages/reconciler`).
+**Build.**
 
-- `createElement(type, props, ...children)` returning plain element objects, plus
-  `Fragment`.
-- Fibers, each with: type, key, props, `stateNode`, `return`/`child`/`sibling` links,
-  `alternate`, flags, hook state and an update queue.
-- Double buffering: the current tree and the work-in-progress tree, linked through
-  `alternate`.
-- The work loop: `beginWork` on the way down (call function components, reconcile
-  children) and `completeWork` on the way up (create host instances, work out prop
-  changes). Keep it synchronous for now.
-- Child reconciliation with keys: reuse, move, insert and delete.
-- The commit phase: apply placements, updates and deletions through the host config, run
-  layout effects synchronously, then schedule passive effects as a later task.
-- Hooks: `useState` (update queue and re-render scheduling), `useEffect` and
-  `useLayoutEffect` (with cleanups and dependency arrays compared using `Object.is`), and
-  `useRef`.
-- Batching: several `setState` calls inside one event handler produce one render.
-- A `setState` called inside a layout effect re-renders synchronously, before the commit
-  returns. Stage 16 depends on this.
-- A mutation-mode host config, using React's names so the real source maps onto yours:
-  - creation: `createInstance`, `createTextInstance`, `appendInitialChild`,
-    `finalizeInitialChildren`
-  - updates: `commitUpdate`, `commitTextUpdate`
-  - tree changes: `appendChild`, `insertBefore`, `removeChild`, plus their
-    `...ToContainer` / `...InContainer` variants
-  - context and lifecycle: `getRootHostContext`, `getChildHostContext`,
-    `prepareForCommit`, `resetAfterCommit`
+- Install `react` and `react-reconciler`. The reconciler's version must match React's
+  exactly; check its `peerDependencies`.
+- Create a renderer: pass your host config to `react-reconciler`, then render an element
+  tree into a root with `createContainer` and `updateContainer`.
+- A mutation-mode host config that only logs. The functions that matter:
+  - creation, called during the render phase: `createInstance`, `createTextInstance`,
+    `appendInitialChild`, `finalizeInitialChildren`
+  - updates, called during commit: `commitUpdate`, `commitTextUpdate`
+  - tree changes, called during commit: `appendChild`, `insertBefore`, `removeChild`, plus
+    their `...ToContainer` / `...InContainer` variants
+  - context: `getRootHostContext`, `getChildHostContext`
+  - commit bracketing: `prepareForCommit`, `resetAfterCommit`
+- Everything else the reconciler requires can be a stub. Note which ones you stubbed and
+  why that was safe.
+- Run it in Node first, where `require` works directly. Then bundle it with your Stage 6
+  bundler and run it in your host on QuickJS.
 
 **Questions.**
 
-- What does the render phase produce, and why must it have no side effects?
-- Why double buffering?
-- Where exactly does the reconciler stop and the platform begin? Write down the list. That
-  boundary is precisely what RN implements.
+- Which host config functions run during the render phase, and which during commit? Why
+  does that split matter for a renderer that sends commands to another thread?
+- Where exactly does React stop and the platform begin? Write down the functions you
+  implemented for real. That boundary is precisely what RN implements.
+- Which globals do React and its scheduler look for at startup, and which did your Stage 3
+  environment provide? What does the scheduler fall back to when one is missing?
+- Several `setState` calls in one event handler produce one commit. Where do you see that in
+  the logs?
 
 **Traps.**
 
-- Test the reconciler in Node with a host config that only logs operations. You don't need
-  the native side to debug diffing. Compare operation logs for each scenario: insert in the
-  middle, reorder a keyed list, remove an item, unmount with effect cleanups.
+- `react-reconciler`'s README lags behind its code, and the host config grows with each
+  React version. When something throws "is not a function", the reconciler wanted a
+  function you didn't define. Use the host configs in the matching React version's source
+  as the reference list.
+- React 19 has no `prepareUpdate`. `commitUpdate` receives the old and new props, and you
+  diff them there.
 
-**Checkpoint.** A Node test suite in which a counter, a reordered keyed list and effects
-with cleanups all produce exactly the operation logs you expect, with no extra operations.
+**Checkpoint.** In both Node and your host, the logging host config prints exactly the
+operations you predicted for a counter incrementing, a keyed list being reordered, an item
+being removed and a component unmounting with effect cleanups. Write each prediction down
+before running it.
 
 **Read after.**
 
-- Didact (pomb.us/build-your-own-react), to compare with your approach.
-- In `facebook/react`, under `packages/react-reconciler/src/`: `ReactFiberWorkLoop.js`,
-  `ReactFiberBeginWork.js`, `ReactFiberCompleteWork.js`, `ReactFiberCommitWork.js`,
-  `ReactChildFiber.js` and `ReactFiberHooks.js`.
+- In `facebook/react`: `packages/react-reconciler/README.md`, then
+  `packages/react-noop-renderer/src/createReactNoop.js`, React's own test renderer, which
+  records operations much like yours.
+- Optional: Didact (pomb.us/build-your-own-react), if you get curious how the reconciler
+  works inside. It's about a weekend, and nothing later in this guide depends on it.
 
 ---
 
 ## Stage 8: The Paper renderer and the `react-native` package
 
-**Goal.** Your React drives your native views through the bridge: the old architecture end
-to end, minus JSX.
+**Goal.** React drives your native views through the bridge: the old architecture end to
+end, minus JSX.
 
 **Build.**
 
@@ -793,13 +808,15 @@ one.
     `cloneNodeWithNewChildrenAndProps`
   - building: `appendChild`, `createChildSet`, `appendChildToSet`
   - committing: `completeRoot(rootTag, childSet)`
-- Persistent mode in the reconciler. In `completeWork`, an unchanged host component reuses
-  its instance, and a changed one is cloned (with or without its children) and gets its
-  children appended again. The container's children are collected in a child set and handed
-  over at commit, through `createContainerChildSet`, `appendChildToContainerChildSet`,
-  `finalizeContainerChildren` and `replaceContainerChildren`.
-- A Fabric host config in `packages/react-native`, selected by a flag. Neither `App.tsx` nor
-  your React changes.
+- A Fabric host config in `packages/react-native` that sets `supportsPersistence` instead
+  of `supportsMutation`. React then never mutates an instance: an unchanged host component
+  keeps its instance, and a changed one goes through `cloneInstance`, with or without its
+  children. The root's children are collected in a child set and handed over at commit,
+  through `createContainerChildSet`, `appendChildToContainerChildSet`,
+  `finalizeContainerChildren` and `replaceContainerChildren`. Map these onto your
+  `nativeFabricUIManager` calls.
+- Choose between the Paper and Fabric host configs with a flag. Each gets its own reconciler
+  instance. Neither `App.tsx` nor React changes.
 - For now, `completeRoot` just stores the new root as the current revision and logs it.
 
 **Questions.**
@@ -818,7 +835,9 @@ root is new.
 - `ReactCommon/react/renderer/core/ShadowNode.h` and `Sealable.h`.
 - `ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp`: the real
   `nativeFabricUIManager`.
-- In `facebook/react`: `packages/react-native-renderer/src/ReactFiberConfigFabric.js`.
+- In `facebook/react`: `packages/react-native-renderer/src/ReactFiberConfigFabric.js`, and
+  the persistent-mode branches of `packages/react-reconciler/src/ReactFiberCompleteWork.js`,
+  where React decides what to clone.
 
 ---
 
@@ -881,8 +900,8 @@ exactly one `Update` mutation; adding a list item logs one `Create` and one `Ins
   holds may be an older clone, so look up the newest one in the current revision. It
   returns synchronously.
 - The tooltip: in `useLayoutEffect`, measure the box and set the tooltip's position with
-  `setState`. Your reconciler flushes that update before the commit returns, so the UI
-  thread only ever pulls the final revision.
+  `setState`. React flushes updates made inside layout effects synchronously, before the
+  commit returns, so the UI thread only ever pulls the final revision.
 - Remove the bridge entirely from the Fabric build. That's "bridgeless" RN.
 - Rerun Stage 11's tooltip and busy-JS experiments.
 
@@ -927,6 +946,7 @@ Paper, with the same `App.tsx` on both.
 **Self-test.** You understand RN when you can answer these without looking anything up:
 
 - What exactly does React Native add on top of React?
+- Which host config functions run during render, and which during commit?
 - What does Hermes provide, and what does it not?
 - Where does layout happen in each architecture, on which thread, and why?
 - What is a tag, who allocates it and why does that matter?
@@ -940,9 +960,10 @@ Paper, with the same `App.tsx` on both.
 
 ## Stretch goals
 
-- **Interruptible rendering.** Time-slice your work loop, abandon a render partway through,
-  and show that the mounted tree is untouched on Fabric. Then work out what mutation mode
-  would have done.
+- **Concurrent rendering.** Create the root in concurrent mode, render an expensive update
+  inside `startTransition`, interrupt it with a press, and show that the mounted tree is
+  untouched on Fabric. Then work out why RN only enabled concurrent features with the new
+  architecture.
 - **Codegen.** Generate TurboModule C++ glue from a TypeScript spec, using your own lexer.
 - **ScrollView.** Native scroll offset and clipping, and why scroll events are a throughput
   problem across the JS/native boundary.
