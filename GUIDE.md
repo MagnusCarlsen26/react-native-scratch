@@ -24,7 +24,7 @@ out for and how to know you're done. It does not tell you how to write it.
 
 ## Progress
 
-- [ ] Stage 0: Setup and the spec
+- [x] Stage 0: Setup and the spec
 - [ ] Stage 1: Pixels
 - [ ] Stage 2: The view toolkit
 - [ ] Stage 3: The engine, threads and the JS environment
@@ -178,11 +178,11 @@ defines what every later stage has to support.
 
 **Build.**
 
-- Install `cmake` (`sudo pacman -S cmake`). SDL3 is already installed.
-- QuickJS isn't in pacman. Vendor the quickjs-ng source into `third_party/quickjs` and
+- [x] Install `cmake` (`sudo pacman -S cmake`). SDL3 is already installed.
+- [x] QuickJS isn't in pacman. Vendor the quickjs-ng source into `third_party/quickjs` and
   compile its C files into a static library in your build.
-- A `main.cpp` that links both.
-- Write `app/App.tsx`. It won't run for many stages; it's the target. Make it use:
+- [x] A `main.cpp` that links both.
+- [x] Write `app/App.tsx`. It won't run for many stages; it's the target. Make it use:
   - a root `View` with `flex: 1`, padding and a background color
   - a heading `Text`
   - a counter: a `Text` showing a number and two `Pressable`s (+1 and −1)
