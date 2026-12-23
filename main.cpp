@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "src/libs/renderingEngine/bitmap_font.h"
 #include "src/libs/renderingEngine/clip_stack.h"
 #include "src/libs/renderingEngine/sdl_window.h"
 
@@ -45,6 +46,12 @@ void draw(App& app) {
     app.clips.pop();
 
     fillRect(app, {app.width - 100, app.height - 100, 300, 300}, 0xFF81C784);
+
+    const auto paintTextPixel = [&](Rect rect) {
+        fillRect(app, rect, 0xFF222222);
+    };
+    bitmap_font::drawText("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 50, 230, 2, paintTextPixel);
+    bitmap_font::drawText("0123456789", 50, 260, 3, paintTextPixel);
 }
 
 int main() {
