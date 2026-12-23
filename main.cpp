@@ -5,6 +5,7 @@
 #include "src/libs/renderingEngine/bitmap_font.h"
 #include "src/libs/renderingEngine/clip_stack.h"
 #include "src/libs/renderingEngine/sdl_window.h"
+#include "src/libs/viewToolkit/view.h"
 
 struct App {
     int width = 0;
@@ -36,14 +37,12 @@ void fillRect(App& app, Rect rect, uint32_t color) {
     }
 }
 
-void draw(App& app) {
+void draw(App& app, const View& rootView) {
     clear(app, 0xFFFAFAFA);
-    const Rect redRect{50, 50, 200, 150};
-    fillRect(app, redRect, 0xFFE57373);
 
-    app.clips.push(redRect);
-    fillRect(app, {150, 120, 200, 150}, 0xFF64B5F6);
-    app.clips.pop();
+    rootView.draw(app.clips, [&](Rect rect, std::uint32_t color) {
+        fillRect(app, rect, color);
+    });
 
     fillRect(app, {app.width - 100, app.height - 100, 300, 300}, 0xFF81C784);
 
@@ -59,8 +58,16 @@ int main() {
     App app;
     resizeFramebuffer(app, window);
 
+    const View rootView{
+        .frame = {50, 50, 200, 150},
+        .backgroundColor = 0xFFE57373,
+        .children = {
+            {.frame = {100, 70, 200, 150}, .backgroundColor = 0xFF64B5F6, .children = {}},
+        },
+    };
+
     for (;;) {
-        draw(app);
+        draw(app, rootView);
         window.present(app.pixels.data());
 
         switch (window.waitEvent()) {

@@ -214,14 +214,14 @@ you filled. Nothing else.
 
 **Build.**
 
-- A window and a main loop on the main thread.
-- A framebuffer: a width × height array of 32-bit pixels, shown through a streaming
+- [x] A window and a main loop on the main thread.
+- [x] A framebuffer: a width × height array of 32-bit pixels, shown through a streaming
   texture whenever you redraw.
-- Canvas primitives: clear, fill rectangle, a clip-rectangle stack (push and pop), and draw
-  text from a bitmap font with an integer scale for bigger sizes.
-- `measureText(text, scale, maxWidth)` returning width and height with word wrapping. This
-  is your platform's text measurement. Layout will call it later.
-- Redraw only when something changed. Otherwise block waiting for events.
+- [x] Canvas primitives: clear, fill rectangle, and a clip-rectangle stack (push and pop).
+- [x] Draw text from a bitmap font at integer scales (A–Z and 0–9).
+- [ ] `measureText(text, scale, maxWidth)` returning width and height with word wrapping.
+  **Deferred until Stage 5**, when layout needs to measure text.
+- [x] Redraw only when something changed. Otherwise block waiting for events.
 
 **Questions.**
 
@@ -250,12 +250,12 @@ system; on iOS, Core Animation. You built the part RN delegates to the platform.
 
 **Build.**
 
-- `View`: a frame relative to its parent (x, y, width, height), a background color and a
-  list of children. `draw(canvas)` draws itself, then its children translated and clipped.
-  `hitTest(point)` returns the deepest view containing the point.
-- `TextView`: a `View` that also holds text, a text color and a font scale.
-- `ViewRegistry`: a map from integer tag to view, with create, look up and delete by tag.
-- Input: mouse down and mouse up on the same view count as a "press" on that view's tag.
+- [x] `View`: a frame relative to its parent (x, y, width, height), a background color and a
+  list of children. It draws itself, then draws its children with translation and clipping.
+- [ ] `hitTest(point)` returns the deepest view containing the point.
+- [ ] `TextView`: a `View` that also holds text, a text color and a font scale.
+- [ ] `ViewRegistry`: a map from integer tag to view, with create, look up and delete by tag.
+- [ ] Input: mouse down and mouse up on the same view count as a "press" on that view's tag.
 
 **Questions.**
 
