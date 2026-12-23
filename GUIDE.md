@@ -252,10 +252,12 @@ system; on iOS, Core Animation. You built the part RN delegates to the platform.
 
 - [x] `View`: a frame relative to its parent (x, y, width, height), a background color and a
   list of children. It draws itself, then draws its children with translation and clipping.
-- [ ] `hitTest(point)` returns the deepest view containing the point.
+- [ ] `hitTest(point)` returns the deepest view containing the point. **Deferred with press handling.**
 - [ ] `TextView`: a `View` that also holds text, a text color and a font scale.
 - [ ] `ViewRegistry`: a map from integer tag to view, with create, look up and delete by tag.
+  **Deferred until Stage 4**, when the bridge needs to look up views by tag.
 - [ ] Input: mouse down and mouse up on the same view count as a "press" on that view's tag.
+  **Deferred for now.**
 
 **Questions.**
 
@@ -283,19 +285,19 @@ thread stays responsive.
 
 **Build.**
 
-- A task queue: `post(fn)` from any thread, run on the owning thread. Make two of them: the
+- [ ] A task queue: `post(fn)` from any thread, run on the owning thread. Make two of them: the
   UI queue, drained by the SDL loop, and the JS queue, owned by a dedicated JS thread.
-- Wake the UI thread by pushing an SDL user event from the posting thread.
-- Create the QuickJS runtime and context on the JS thread, and never touch them from any
-  other thread.
-- The JS event loop: wait for the next task or the nearest timer deadline, run it, then
+- [ ] Wake the UI thread by pushing an SDL user event from the posting thread.
+- [x] Create the QuickJS runtime and context on a dedicated JS thread and evaluate a startup
+  expression there. All runtime access stays on that thread.
+- [ ] The JS event loop: wait for the next task or the nearest timer deadline, run it, then
   drain microtasks (QuickJS's pending jobs) before the next task.
-- Globals, written against QuickJS's C API: `console.log`, `console.warn` and
+- [ ] Globals, written against QuickJS's C API: `console.log`, `console.warn` and
   `console.error`; `setTimeout`, `clearTimeout`, `setInterval` and `clearInterval`, backed
   by a timer heap on the JS thread; `setImmediate`; `queueMicrotask`; `performance.now()`;
   and `global` as an alias of `globalThis`, since RN-style code expects it. React's
   scheduler looks for several of these at startup (Stage 7).
-- Load a JS file from disk and evaluate it. Print exceptions with their stack traces.
+- [ ] Load a JS file from disk and evaluate it. Print exceptions with their stack traces.
 
 **Questions.**
 

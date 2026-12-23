@@ -1,7 +1,9 @@
 #include <cstddef>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
+#include "src/libs/jsRuntime/js_runtime.h"
 #include "src/libs/renderingEngine/bitmap_font.h"
 #include "src/libs/renderingEngine/clip_stack.h"
 #include "src/libs/renderingEngine/sdl_window.h"
@@ -65,6 +67,11 @@ int main() {
             {.frame = {100, 70, 200, 150}, .backgroundColor = 0xFF64B5F6, .children = {}},
         },
     };
+
+    std::jthread jsThread([] {
+        JsRuntime runtime;
+        runtime.evaluate("6 * 7");
+    });
 
     for (;;) {
         draw(app, rootView);
